@@ -1,0 +1,13 @@
+flask>=2.0.0
+flask-cors>=4.0.0
+werkzeug>=2.0.0
+PyJWT>=2.0.0
+passlib>=1.7.0
+tensorflow==2.8.0
+scikit-learn==1.0.2
+numpy==1.21.5
+librosa==0.9.1
+scipy==1.8.0
+joblib==1.1.0
+pyyaml==6.0
+soundfile>=0.11.0

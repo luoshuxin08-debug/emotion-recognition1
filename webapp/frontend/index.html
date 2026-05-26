@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🎤 语音情感识别系统</title>
+    <link rel="stylesheet" href="css/style.css">
+    <!-- Chart.js 用于可视化 -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <header class="header">
+            <div class="header-content">
+                <h1 class="title">🎤 语音情感识别</h1>
+                <p class="subtitle">基于深度学习的音频情感分析</p>
+            </div>
+            
+            <!-- User Profile -->
+            <div class="nav-right">
+                <div class="live-nav-wrapper">
+                    <!-- 每日心情展示 -->
+                    <div class="daily-mood" id="dailyMood">
+                        <span class="mood-icon" id="moodIcon"></span>
+                        <span class="mood-text" id="moodText"></span>
+                        <!-- 悬停提示框 -->
+                        <div class="mood-tooltip" id="moodTooltip">
+                            <div class="mood-tooltip-content" id="moodTooltipContent"></div>
+                            <div class="mood-tooltip-arrow"></div>
+                        </div>
+                    </div>
+                    <button class="live-nav-btn" id="openLiveModalBtn">
+                        <span class="live-btn-icon">🎙️</span>
+                        <span>随心言</span>
+                    </button>
+                </div>
+                <div class="user-profile" id="userProfile">
+                    <div class="guest-mode" id="guestMode">
+                        <span class="guest-icon">👤</span>
+                        <span class="guest-text">游客模式</span>
+                        <button class="login-btn" id="loginBtn">登录</button>
+                    </div>
+                    <div class="logged-in" id="loggedIn" style="display: none;">
+                        <div class="user-info" id="userInfo">
+                            <span class="user-icon">👤</span>
+                            <span class="username" id="username"></span>
+                        </div>
+                        <div class="user-dropdown" id="userDropdown">
+                            <button class="dropdown-item" id="profileBtn">个人中心</button>
+                            <button class="dropdown-item" id="historyBtn">历史记录</button>
+                            <button class="dropdown-item logout" id="logoutBtn">退出登录</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <!-- Upload Section -->
+            <section class="upload-section">
+                <div class="upload-card">
+                    <h2>📁 上传音频文件</h2>
+                    <div class="upload-area" id="uploadArea">
+                        <div class="upload-icon">
+                            <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                                <polyline points="17 8 12 3 7 8"></polyline>
+                                <line x1="12" y1="3" x2="12" y2="15"></line>
+                            </svg>
+                        </div>
+                        <p class="upload-text">拖拽音频文件到这里或点击上传</p>
+                        <p class="upload-hint">支持 .wav, .mp3, .ogg, .flac, .m4a, .aac 格式</p>
+                        <input type="file" id="fileInput" accept="audio/*" hidden>
+                        <button class="upload-btn" id="uploadBtn">选择文件</button>
+                    </div>
+                    
+                    <div class="file-info" id="fileInfo" style="display: none;">
+                        <div class="file-details">
+                            <span class="file-icon">🎵</span>
+                            <span class="file-name" id="fileName"></span>
+                            <span class="file-size" id="fileSize"></span>
+                            <button class="remove-btn" id="removeBtn">✕</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Model Selection -->
+                <div class="model-card">
+                    <h2>🤖 选择模型</h2>
+                    <div class="model-list" id="modelList">
+                        <!-- Models will be loaded here -->
+                    </div>
+                </div>
+
+                <!-- Analyze Button -->
+                <button class="analyze-btn" id="analyzeBtn" disabled>
+                    <span class="btn-text">开始分析</span>
+                    <span class="btn-loader" style="display: none;">分析中...</span>
+                </button>
+            </section>
+
+            <!-- Results Section -->
+            <section class="results-section" id="resultsSection" style="display: none;">
+                <!-- Main Result -->
+                <div class="result-card main-result">
+                    <h2>🎯 识别结果</h2>
+                    <div class="emotion-display" id="emotionDisplay">
+                        <div class="emotion-icon" id="emotionIcon"></div>
+                        <div class="emotion-name" id="emotionName"></div>
+                        <div class="emotion-confidence" id="emotionConfidence"></div>
+                        <div class="result-type" id="resultType"></div>
+                    </div>
+                    <!-- 语录显示 -->
+                    <div class="emotion-quote" id="emotionQuote" style="margin-top: 20px; padding: 15px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border-radius: 10px; color: white; font-size: 16px; line-height: 1.6; font-style: italic; display: none;">
+                        <span style="font-size: 24px; margin-right: 10px;">💬</span>
+                        <span id="emotionQuoteText"></span>
+                    </div>
+                </div>
+
+                <!-- Probability Chart -->
+                <div class="result-card chart-card">
+                    <h2>📊 情感概率分布</h2>
+                    <div class="chart-container">
+                        <canvas id="probabilityChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Radar Chart -->
+                <div class="result-card chart-card">
+                    <h2>🕸️ 雷达图</h2>
+                    <div class="chart-container">
+                        <canvas id="radarChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Model Info -->
+                <div class="result-card info-card">
+                    <h2>ℹ️ 详细信息</h2>
+                    <div class="info-list" id="infoList"></div>
+                </div>
+            </section>
+
+            <!-- Analysis History (Hidden by default, shown in modal) -->
+            <section class="history-section" id="historySection" style="display: none;">
+                <h2>📜 历史记录</h2>
+                <div class="history-list" id="historyList">
+                    <p class="empty-history">暂无历史记录</p>
+                </div>
+            </section>
+        </main>
+
+        <!-- Footer -->
+        <footer class="footer">
+            <p>© 2024 语音情感识别系统 | 基于深度学习技术</p>
+        </footer>
+    </div>
+
+    <!-- Login Modal -->
+    <div class="modal-overlay" id="loginModal" style="display: none;">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 id="modalTitle">登录</h3>
+                <button class="close-btn" id="closeLoginModal">✕</button>
+            </div>
+            <div class="modal-body">
+                <form id="authForm">
+                    <div class="form-group">
+                        <label for="authUsername">用户名</label>
+                        <input type="text" id="authUsername" placeholder="请输入用户名" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="authPassword">密码</label>
+                        <input type="password" id="authPassword" placeholder="请输入密码" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="authEmail" id="emailLabel" style="display: none;">邮箱（可选）</label>
+                        <input type="email" id="authEmail" placeholder="请输入邮箱（可选）" style="display: none;">
+                    </div>
+                    <button type="submit" class="submit-btn" id="submitBtn">登录</button>
+                </form>
+                <p class="auth-switch" id="authSwitch">
+                    还没有账号？<a href="#" id="registerLink">立即注册</a>
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Live Record Modal (Floating Window) -->
+    <div class="modal-overlay" id="liveModal" style="display: none;">
+        <div class="modal live-modal cute-modal">
+            <div class="modal-header">
+                <div class="header-left">
+                    <span class="cute-icon">🐱</span>
+                    <h3>随心言 - 你的情感树洞</h3>
+                </div>
+                <button class="close-btn" id="closeLiveModal">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="live-layout">
+                    <!-- 左侧：录音交互区 -->
+                    <div class="live-interaction">
+                        <div class="live-status-badge" id="liveStatus">等待倾听...</div>
+                        <div class="record-wrapper">
+                            <button class="record-btn large" id="recordBtn">
+                                <div class="mic-icon">🎤</div>
+                            </button>
+                            <div class="pulse-rings"></div>
+                        </div>
+                        <p id="recordHint" class="cute-hint">点我开始说话呀~</p>
+                        <div class="visualizer-container cute-visualizer">
+                            <canvas id="visualizer"></canvas>
+                        </div>
+                        <!-- 音频播放和下载区域 -->
+                        <div class="audio-player-section" id="audioPlayerSection" style="display: none; margin-top: 15px;">
+                            <p style="font-size: 12px; color: #718096; margin-bottom: 8px;">📁 已生成音频文件：</p>
+                            <audio id="liveAudioPlayer" controls style="width: 100%; height: 35px; margin-bottom: 8px;">
+                                您的浏览器不支持音频播放
+                            </audio>
+                            <button class="cute-action-btn download" id="downloadAudioBtn" style="width: 100%;">
+                                ⬇️ 下载音频
+                            </button>
+                        </div>
+                        <div class="live-footer" style="display: none;" id="liveActions">
+                            <button class="cute-action-btn stop" id="stopBtn">说完了，帮我看看</button>
+                            <button class="cute-action-btn cancel" id="cancelBtn">先不说了</button>
+                        </div>
+                    </div>
+                    
+                    <!-- 右侧：分析结果区 -->
+                    <div class="live-result-panel" id="liveResultPanel">
+                        <div class="empty-result-state" id="liveEmptyState">
+                            <div class="cute-mascot">✨</div>
+                            <p>说点什么吧，我会认真感受你的心情哦~</p>
+                        </div>
+                        <div class="live-result-content" id="liveResultContent" style="display: none;">
+                            <div class="result-header">
+                                <span class="result-label">刚才的你：</span>
+                                <div class="result-emotion-badge" id="liveEmotionBadge">
+                                    <span id="liveEmotionIcon">😊</span>
+                                    <span id="liveEmotionText">快乐</span>
+                                </div>
+                            </div>
+                            <div class="result-confidence-bar">
+                                <div class="bar-fill" id="liveConfidenceBar"></div>
+                                <span class="confidence-text" id="liveConfidenceText">95%</span>
+                            </div>
+                            <!-- 语录显示 -->
+                            <div class="emotion-quote" id="liveEmotionQuote" style="margin-top: 15px; padding: 12px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border-radius: 8px; color: white; font-size: 14px; line-height: 1.5; font-style: italic; display: none;">
+                                <span style="font-size: 20px; margin-right: 8px;">💬</span>
+                                <span id="liveEmotionQuoteText"></span>
+                            </div>
+                            <!-- 设为每日心情按钮 -->
+                            <button class="set-mood-btn" id="setDailyMoodBtn" style="display: none; margin-top: 15px; width: 100%; padding: 10px 15px; background: linear-gradient(135deg, #ff6b6b 0%, #feca57 100%); border: none; border-radius: 8px; color: white; font-size: 14px; cursor: pointer; font-weight: 500;">
+                                <span style="font-size: 16px; margin-right: 6px;">💖</span>
+                                设为今日心情
+                            </button>
+                            <div class="result-chart-mini">
+                                <canvas id="liveResultChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Profile Modal -->
+    <div class="modal-overlay" id="profileModal" style="display: none;">
+        <div class="modal profile-modal">
+            <div class="modal-header">
+                <h3>个人中心 & 账号管理</h3>
+                <button class="close-btn" id="closeProfileModal">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="profile-section">
+                    <h4>👤 基本信息</h4>
+                    <div class="profile-main">
+                        <div class="avatar-container" id="avatarContainer">
+                            <img src="" alt="头像" id="profileAvatar" class="profile-avatar" style="display: none;">
+                            <div id="avatarPlaceholder" class="avatar-placeholder">👤</div>
+                            <div class="avatar-edit-overlay">
+                                <span>更换头像</span>
+                                <input type="file" id="avatarInput" accept="image/*" hidden>
+                            </div>
+                        </div>
+                        <div class="profile-details">
+                            <div class="profile-username-row">
+                                <span class="label">用户名:</span>
+                                <span id="profileUsername" class="value"></span>
+                            </div>
+                            <div class="profile-stats">
+                                <span class="label">累计分析:</span>
+                                <span id="analysisCount" class="value">0</span> 次
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="profile-section">
+                    <h4>📝 账户管理</h4>
+                    <form id="changeUsernameForm" class="settings-form">
+                        <div class="form-group">
+                            <label>修改用户名</label>
+                            <input type="text" id="newUsername" placeholder="请输入新用户名" required>
+                        </div>
+                        <button type="submit" class="secondary-btn">确认修改用户名</button>
+                    </form>
+                </div>
+
+                <div class="profile-section">
+                    <h4>🔒 安全设置</h4>
+                    <form id="changePasswordForm" class="settings-form">
+                        <div class="form-group">
+                            <label>修改密码</label>
+                            <input type="password" id="newPassword" placeholder="请输入新密码 (至少6位)" required>
+                        </div>
+                        <button type="submit" class="secondary-btn">确认修改密码</button>
+                    </form>
+                </div>
+
+                <div class="profile-actions">
+                    <button class="profile-btn logout" id="profileLogoutBtn">退出当前登录</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- History Modal (Dedicated Page Style) -->
+    <div class="modal-overlay" id="historyModal" style="display: none;">
+        <div class="modal history-modal full-modal">
+            <div class="modal-header">
+                <div class="header-left">
+                    <span class="header-icon">📜</span>
+                    <h3>我的历史记录</h3>
+                </div>
+                <button class="close-btn" id="closeHistoryModal">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="history-filter">
+                    <p id="historyCount">共 0 条分析记录</p>
+                </div>
+                <div class="history-content-scroll">
+                    <div class="history-grid" id="historyContent">
+                        <!-- 历史记录将在这里渲染 -->
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Loading Overlay -->
+    <div class="loading-overlay" id="loadingOverlay" style="display: none;">
+        <div class="loader">
+            <div class="spinner"></div>
+            <p>正在分析音频...</p>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div class="toast" id="toast"></div>
+
+    <script src="js/app.js?v=1.0.2"></script>
+</body>
+</html>

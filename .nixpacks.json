@@ -1,0 +1,20 @@
+{
+  "name": "emotion-recognition-webapp",
+  "description": "语音情感识别系统Web应用",
+  "version": "1.0.0",
+  "build": {
+    "FROM": "python:3.10",
+    "NIXPACKS_PYTHON_VERSION": "3.10",
+    "INSTALL": [
+      "pip install -r requirements.txt",
+      "cd webapp && pip install -r requirements.txt"
+    ]
+  },
+  "start": {
+    "cmd": "cd webapp/backend && python app.py",
+    "port": 5000
+  },
+  "variables": {
+    "FLASK_ENV": "production"
+  }
+}
