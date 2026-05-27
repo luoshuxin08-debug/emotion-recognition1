@@ -189,6 +189,23 @@ class Database:
             )
             rows = cursor.fetchall()
             return [dict(row) for row in rows]
+
+    def get_analysis_records_between(self, user_id: int, start_date: str, end_date: str) -> List[Dict]:
+        """获取指定日期范围内的分析记录"""
+        with self._get_cursor() as cursor:
+            cursor.row_factory = sqlite3.Row
+            cursor.execute(
+                '''
+                SELECT * FROM analysis_history
+                WHERE user_id = ?
+                  AND datetime(created_at) >= datetime(?)
+                  AND datetime(created_at) <= datetime(?)
+                ORDER BY created_at ASC
+                ''',
+                (user_id, f'{start_date} 00:00:00', f'{end_date} 23:59:59')
+            )
+            rows = cursor.fetchall()
+            return [dict(row) for row in rows]
     
     def delete_history_record(self, user_id: int, record_id: int) -> bool:
         """删除分析记录（用户只能删除自己的）"""
@@ -222,6 +239,33 @@ class Database:
             if row:
                 return dict(row)
         return None
+
+    def get_daily_mood_history(self, user_id: int, limit: int = 90) -> List[Dict]:
+        """获取用户每日心情历史"""
+        with self._get_cursor() as cursor:
+            cursor.row_factory = sqlite3.Row
+            cursor.execute('''
+                SELECT * FROM daily_mood
+                WHERE user_id = ?
+                ORDER BY date DESC
+                LIMIT ?
+            ''', (user_id, limit))
+            rows = cursor.fetchall()
+            return [dict(row) for row in rows]
+
+    def get_daily_moods_between(self, user_id: int, start_date: str, end_date: str) -> List[Dict]:
+        """获取指定日期范围内的每日心情"""
+        with self._get_cursor() as cursor:
+            cursor.row_factory = sqlite3.Row
+            cursor.execute('''
+                SELECT * FROM daily_mood
+                WHERE user_id = ?
+                  AND date >= ?
+                  AND date <= ?
+                ORDER BY date ASC
+            ''', (user_id, start_date, end_date))
+            rows = cursor.fetchall()
+            return [dict(row) for row in rows]
 
 # 创建全局数据库实例
 db = Database()

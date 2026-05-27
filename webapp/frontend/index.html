@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="css/style.css">
     <!-- Chart.js 用于可视化 -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
 </head>
 <body>
     <div class="container">
@@ -30,6 +31,10 @@
                             <div class="mood-tooltip-arrow"></div>
                         </div>
                     </div>
+                    <button class="trend-nav-btn" id="openTrendModalBtn" title="查看情绪趋势">
+                        <span class="trend-btn-icon">📈</span>
+                        <span>趋势</span>
+                    </button>
                     <button class="live-nav-btn" id="openLiveModalBtn">
                         <span class="live-btn-icon">🎙️</span>
                         <span>随心言</span>
@@ -155,6 +160,38 @@
         <footer class="footer">
             <p>© 2024 语音情感识别系统 | 基于深度学习技术</p>
         </footer>
+    </div>
+
+    <!-- Emotion Trend Modal -->
+    <div class="modal-overlay" id="trendModal" style="display: none;">
+        <div class="modal trend-modal full-modal">
+            <div class="modal-header">
+                <div class="header-left">
+                    <span class="header-icon">📈</span>
+                    <h3>情绪趋势分析</h3>
+                </div>
+                <button class="close-btn" id="closeTrendModal">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="trend-toolbar">
+                    <div class="trend-period-tabs">
+                        <button class="trend-period-btn active" data-period="week">近7天</button>
+                        <button class="trend-period-btn" data-period="month">近30天</button>
+                    </div>
+                    <div class="trend-summary" id="trendSummary">正在载入趋势...</div>
+                </div>
+                <div class="trend-chart-grid">
+                    <div class="trend-chart-panel">
+                        <h4>情绪分值走势</h4>
+                        <div id="trendLineChart" class="trend-chart"></div>
+                    </div>
+                    <div class="trend-chart-panel">
+                        <h4>情绪分布</h4>
+                        <div id="trendBarChart" class="trend-chart"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
     </div>
 
     <!-- Login Modal -->
@@ -340,6 +377,10 @@
             <div class="modal-body">
                 <div class="history-filter">
                     <p id="historyCount">共 0 条分析记录</p>
+                    <div class="history-tabs">
+                        <button class="history-tab active" data-history-tab="analysis">分析记录</button>
+                        <button class="history-tab" data-history-tab="daily">每日心情</button>
+                    </div>
                 </div>
                 <div class="history-content-scroll">
                     <div class="history-grid" id="historyContent">
@@ -361,6 +402,6 @@
     <!-- Toast Notification -->
     <div class="toast" id="toast"></div>
 
-    <script src="js/app.js?v=1.0.2"></script>
+    <script src="js/app.js?v=1.0.3"></script>
 </body>
 </html>

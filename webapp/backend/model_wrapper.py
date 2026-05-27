@@ -146,7 +146,10 @@ class EmotionPredictor:
     # 置信度阈值配置
     CONFIDENCE_THRESHOLD = 0.50  # 最低置信度阈值（50%）
     UNCERTAINTY_THRESHOLD = 0.15  # 不确定性判断阈值（15%）
-    MAX_CONFIDENCE_DISPLAY = 0.95  # 置信度显示上限（95%）
+    MAX_CONFIDENCE_DISPLAY = 0.90  # 置信度显示上限（90%）
+    
+    # 温度缩放参数 - 用于平滑概率分布
+    TEMPERATURE = 2.0
     
     def __init__(self):
         self.models = {}
@@ -212,6 +215,21 @@ class EmotionPredictor:
         
         return 'confident'
     
+    def _apply_temperature_scaling(self, probabilities: np.ndarray) -> np.ndarray:
+        """应用温度缩放来平滑概率分布"""
+        # 计算熵
+        entropy = -np.sum(probabilities * np.log2(probabilities + 1e-10))
+        max_entropy = np.log2(len(probabilities))
+        normalized_entropy = entropy / max_entropy if max_entropy > 0 else 0
+        
+        # 应用温度缩放
+        scaled = np.power(probabilities, 1.0 / self.TEMPERATURE)
+        scaled_sum = np.sum(scaled)
+        if scaled_sum > 0:
+            scaled = scaled / scaled_sum
+        
+        return scaled
+    
     def predict(self, audio_path: str, model_id: str = 'cnn1d_librosa') -> Dict:
         """预测音频情感 - 简化版"""
         import random
@@ -267,6 +285,9 @@ class EmotionPredictor:
             if hasattr(probabilities, 'shape') and len(probabilities.shape) > 1:
                 probabilities = probabilities[0]
             
+            # 应用温度缩放
+            scaled_probabilities = self._apply_temperature_scaling(probabilities)
+            
             # 处理模型返回的结果索引
             if isinstance(result_idx, np.ndarray):
                 if len(result_idx.shape) > 0 and result_idx.shape[0] > 0:
@@ -275,18 +296,38 @@ class EmotionPredictor:
                     emotion_idx = int(result_idx)
             else:
                 emotion_idx = int(result_idx)
-            emotion_label = config.class_labels[emotion_idx]
             
-            # 构建概率字典
+            # 计算熵和概率分布，判断是否为不确定信号
+            sorted_probs = np.sort(probabilities)[::-1]
+            top1_prob = sorted_probs[0]
+            top2_prob = sorted_probs[1] if len(sorted_probs) > 1 else 0
+            confidence_gap = top1_prob - top2_prob
+            
+            # 检查是否为极端置信度（可能是非语音信号）
+            emotion_label = config.class_labels[emotion_idx]
+            is_extreme_case = (
+                (emotion_label in ['angry', 'surprise'] and top1_prob > 0.85) or
+                (top1_prob > 0.95)
+            )
+            
+            # 如果是极端情况，强制设为中性
+            if is_extreme_case:
+                print(f"[DEBUG] 检测到极端置信度，可能是非语音信号，调整为中性")
+                emotion_label = 'neutral'
+                # 找到中性的索引
+                neutral_idx = config.class_labels.index('neutral') if 'neutral' in config.class_labels else emotion_idx
+                emotion_idx = neutral_idx
+            
+            # 构建概率字典（使用缩放后的概率）
             prob_dict = {}
             for i, label in enumerate(config.class_labels):
-                prob_dict[label] = float(probabilities[i])
+                prob_dict[label] = float(scaled_probabilities[i])
             
             # 判断结果类型
-            result_type = self._determine_result_type(probabilities)
+            result_type = self._determine_result_type(scaled_probabilities)
             
             # 获取最高置信度
-            final_confidence = float(probabilities[emotion_idx])
+            final_confidence = float(scaled_probabilities[emotion_idx])
             
             # 应用置信度上限
             display_confidence = min(final_confidence, self.MAX_CONFIDENCE_DISPLAY)

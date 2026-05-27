@@ -8,6 +8,7 @@ import os
 from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
 from werkzeug.utils import secure_filename
+from werkzeug.exceptions import HTTPException
 import uuid
 from datetime import datetime, timedelta
 
@@ -43,6 +44,24 @@ os.makedirs(app.config['AVATAR_FOLDER'], exist_ok=True)
 # 游客模式历史记录（内存中）
 guest_history = []
 
+EMOTION_SCORE = {
+    'angry': -2,
+    'fear': -1,
+    'sad': -1,
+    'neutral': 0,
+    'surprise': 1,
+    'happy': 2
+}
+
+EMOTION_CN = {
+    'angry': '愤怒',
+    'fear': '恐惧',
+    'happy': '快乐',
+    'neutral': '中性',
+    'sad': '悲伤',
+    'surprise': '惊讶'
+}
+
 def allowed_file(filename):
     """检查文件扩展名"""
     return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
@@ -58,6 +77,109 @@ def get_user_id_from_token():
     if payload and 'user_id' in payload:
         return payload['user_id']
     return None
+
+def build_emotion_trend_report(user_id, period):
+    """基于分析历史和每日心情生成趋势报告数据"""
+    today = datetime.now().date()
+    days = 7 if period == 'week' else 30
+    start_date = today - timedelta(days=days - 1)
+    end_date = today
+    labels = [(start_date + timedelta(days=i)).strftime('%Y-%m-%d') for i in range(days)]
+
+    analysis_records = db.get_analysis_records_between(
+        user_id,
+        start_date.strftime('%Y-%m-%d'),
+        end_date.strftime('%Y-%m-%d')
+    )
+    daily_moods = db.get_daily_moods_between(
+        user_id,
+        start_date.strftime('%Y-%m-%d'),
+        end_date.strftime('%Y-%m-%d')
+    )
+
+    analysis_by_date = {date: [] for date in labels}
+    for record in analysis_records:
+        created_at = str(record.get('created_at', ''))
+        date_key = created_at[:10]
+        if date_key in analysis_by_date:
+            analysis_by_date[date_key].append(record)
+
+    daily_by_date = {item['date']: item for item in daily_moods}
+    emotion_counts = {emotion: 0 for emotion in EMOTION_SCORE}
+    analysis_series = []
+    daily_series = []
+
+    for date_key in labels:
+        records = analysis_by_date.get(date_key, [])
+        if records:
+            score_sum = 0
+            confidence_sum = 0
+            local_counts = {}
+            for record in records:
+                emotion = record.get('emotion')
+                confidence = float(record.get('confidence') or 0)
+                score_sum += EMOTION_SCORE.get(emotion, 0)
+                confidence_sum += confidence
+                emotion_counts[emotion] = emotion_counts.get(emotion, 0) + 1
+                local_counts[emotion] = local_counts.get(emotion, 0) + 1
+            dominant_emotion = max(local_counts.items(), key=lambda item: item[1])[0]
+            analysis_series.append({
+                'date': date_key,
+                'score': round(score_sum / len(records), 2),
+                'count': len(records),
+                'dominant_emotion': dominant_emotion,
+                'dominant_emotion_cn': EMOTION_CN.get(dominant_emotion, dominant_emotion),
+                'avg_confidence': round(confidence_sum / len(records), 4)
+            })
+        else:
+            analysis_series.append({
+                'date': date_key,
+                'score': None,
+                'count': 0,
+                'dominant_emotion': None,
+                'dominant_emotion_cn': None,
+                'avg_confidence': None
+            })
+
+        mood = daily_by_date.get(date_key)
+        if mood:
+            daily_series.append({
+                'date': date_key,
+                'score': EMOTION_SCORE.get(mood.get('emotion'), 0),
+                'emotion': mood.get('emotion'),
+                'emotion_cn': EMOTION_CN.get(mood.get('emotion'), mood.get('emotion')),
+                'confidence': mood.get('confidence')
+            })
+        else:
+            daily_series.append({
+                'date': date_key,
+                'score': None,
+                'emotion': None,
+                'emotion_cn': None,
+                'confidence': None
+            })
+
+    non_empty_counts = {k: v for k, v in emotion_counts.items() if v > 0}
+    top_emotion = max(non_empty_counts.items(), key=lambda item: item[1])[0] if non_empty_counts else None
+    valid_scores = [item['score'] for item in analysis_series if item['score'] is not None]
+    avg_score = round(sum(valid_scores) / len(valid_scores), 2) if valid_scores else None
+
+    return {
+        'period': period,
+        'start_date': start_date.strftime('%Y-%m-%d'),
+        'end_date': end_date.strftime('%Y-%m-%d'),
+        'labels': labels,
+        'analysis_series': analysis_series,
+        'daily_moods': daily_series,
+        'emotion_counts': emotion_counts,
+        'summary': {
+            'analysis_count': len(analysis_records),
+            'daily_mood_count': len(daily_moods),
+            'top_emotion': top_emotion,
+            'top_emotion_cn': EMOTION_CN.get(top_emotion, top_emotion) if top_emotion else None,
+            'average_score': avg_score
+        }
+    }
 
 @app.route('/')
 def index():
@@ -317,16 +439,35 @@ def get_history():
     if user_id:
         # 登录用户从数据库获取
         history = db.get_user_history(user_id, limit=20)
+        daily_moods = db.get_daily_mood_history(user_id, limit=90)
         return jsonify({
             'success': True,
-            'history': history
+            'history': history,
+            'daily_moods': daily_moods
         })
     else:
         # 游客模式从内存获取
         return jsonify({
             'success': True,
-            'history': guest_history
+            'history': guest_history,
+            'daily_moods': []
         })
+
+@app.route('/api/emotion-trends', methods=['GET'])
+def get_emotion_trends():
+    """获取周/月情绪趋势统计"""
+    user_id = get_user_id_from_token()
+    if not user_id:
+        return jsonify({'success': False, 'error': '未登录'}), 401
+
+    period = request.args.get('period', 'week')
+    if period not in ('week', 'month'):
+        period = 'week'
+
+    return jsonify({
+        'success': True,
+        'report': build_emotion_trend_report(user_id, period)
+    })
 
 @app.route('/api/history/<int:record_id>', methods=['DELETE'])
 def delete_history(record_id):
@@ -602,6 +743,12 @@ def get_daily_mood():
 @app.errorhandler(Exception)
 def handle_exception(e):
     """全局异常处理"""
+    if isinstance(e, HTTPException):
+        return jsonify({
+            'success': False,
+            'error': e.description
+        }), e.code
+
     print(f"\n[ERROR] [{datetime.now().strftime('%H:%M:%S')}] 服务器内部错误:")
     print(f"[ERROR] {str(e)}")
     import traceback

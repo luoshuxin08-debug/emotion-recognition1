@@ -15,6 +15,12 @@ let liveResultChart = null; // 随心言专用图表
 let currentAudioBlob = null; // 当前录音的Blob
 let currentAudioFile = null; // 当前录音的File对象
 let currentAudioUrl = null; // 当前录音的URL
+let cachedAnalysisHistory = [];
+let cachedDailyMoodHistory = [];
+let activeHistoryTab = 'analysis';
+let activeTrendPeriod = 'week';
+let trendLineChart = null;
+let trendBarChart = null;
 
 // DOM 元素
 const elements = {
@@ -124,6 +130,12 @@ const elements = {
     dailyMood: document.getElementById('dailyMood'),
     moodIcon: document.getElementById('moodIcon'),
     moodText: document.getElementById('moodText'),
+    openTrendModalBtn: document.getElementById('openTrendModalBtn'),
+    trendModal: document.getElementById('trendModal'),
+    closeTrendModal: document.getElementById('closeTrendModal'),
+    trendSummary: document.getElementById('trendSummary'),
+    trendLineChart: document.getElementById('trendLineChart'),
+    trendBarChart: document.getElementById('trendBarChart'),
     
     // 加载遮罩和提示
     loadingOverlay: document.getElementById('loadingOverlay'),
@@ -313,6 +325,32 @@ function initEventListeners() {
     if (elements.setDailyMoodBtn) {
         elements.setDailyMoodBtn.addEventListener('click', setDailyMood);
     }
+
+    if (elements.openTrendModalBtn) {
+        elements.openTrendModalBtn.addEventListener('click', openTrendModal);
+    }
+
+    if (elements.closeTrendModal) {
+        elements.closeTrendModal.addEventListener('click', closeTrendModal);
+    }
+
+    document.querySelectorAll('.trend-period-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            document.querySelectorAll('.trend-period-btn').forEach(el => el.classList.remove('active'));
+            btn.classList.add('active');
+            activeTrendPeriod = btn.dataset.period || 'week';
+            loadEmotionTrends(activeTrendPeriod);
+        });
+    });
+
+    document.querySelectorAll('.history-tab').forEach(btn => {
+        btn.addEventListener('click', () => {
+            document.querySelectorAll('.history-tab').forEach(el => el.classList.remove('active'));
+            btn.classList.add('active');
+            activeHistoryTab = btn.dataset.historyTab || 'analysis';
+            updateHistoryModalContent();
+        });
+    });
     
     // 点击模态框外部关闭
     elements.loginModal.addEventListener('click', (e) => {
@@ -324,6 +362,11 @@ function initEventListeners() {
     elements.historyModal.addEventListener('click', (e) => {
         if (e.target === elements.historyModal) closeHistoryModal();
     });
+    if (elements.trendModal) {
+        elements.trendModal.addEventListener('click', (e) => {
+            if (e.target === elements.trendModal) closeTrendModal();
+        });
+    }
     
     // 点击用户信息显示/隐藏下拉菜单
     elements.userInfo.addEventListener('click', (e) => {
@@ -654,10 +697,12 @@ async function loadHistory() {
         
         const data = await response.json();
         if (data.success) {
-            renderHistory(data.history);
+            cachedAnalysisHistory = data.history || [];
+            cachedDailyMoodHistory = data.daily_moods || [];
+            renderHistory(cachedAnalysisHistory);
             // 更新个人中心的分析次数
             if (currentUsername) {
-                elements.analysisCount.textContent = data.history.length;
+                elements.analysisCount.textContent = cachedAnalysisHistory.length;
             }
         }
     } catch (error) {
@@ -732,6 +777,51 @@ function renderModalHistory(history) {
     `;
 }
 
+// 渲染模态框中的每日心情记录
+function renderModalDailyMoods(moods) {
+    if (!accessToken) {
+        elements.historyContent.innerHTML = '<p class="empty-history">登录后可查看每日心情记录</p>';
+        return;
+    }
+
+    if (!moods || moods.length === 0) {
+        elements.historyContent.innerHTML = '<p class="empty-history">暂无每日心情记录</p>';
+        return;
+    }
+
+    elements.historyContent.innerHTML = `
+        <div class="history-list">
+            ${moods.map(item => {
+                const emotion = item.emotion;
+                const confidence = item.confidence || 0;
+                return `
+                    <div class="history-item daily-mood-record">
+                        <div class="history-emotion">${emotionIcons[emotion] || '❓'}</div>
+                        <div class="history-details">
+                            <div class="history-filename">${item.date} 的每日心情</div>
+                            <div class="history-meta">
+                                <span>${getEmotionChineseName(emotion)}</span>
+                                <span>${item.created_at ? formatTimestamp(item.created_at) : '手动设置'}</span>
+                            </div>
+                        </div>
+                        <div class="history-confidence">${confidence ? (confidence * 100).toFixed(1) + '%' : '--'}</div>
+                    </div>
+                `;
+            }).join('')}
+        </div>
+    `;
+}
+
+function updateHistoryModalContent() {
+    if (activeHistoryTab === 'daily') {
+        elements.historyCount.textContent = `共 ${cachedDailyMoodHistory.length} 条每日心情记录`;
+        renderModalDailyMoods(cachedDailyMoodHistory);
+    } else {
+        elements.historyCount.textContent = `共 ${cachedAnalysisHistory.length} 条分析记录`;
+        renderModalHistory(cachedAnalysisHistory);
+    }
+}
+
 // 格式化时间戳
 function formatTimestamp(timestamp) {
     if (!timestamp) return '未知时间';
@@ -771,6 +861,9 @@ function showLoggedIn() {
     elements.guestMode.style.display = 'none';
     elements.loggedIn.style.display = 'block';
     elements.username.textContent = currentUsername;
+    if (elements.openTrendModalBtn) {
+        elements.openTrendModalBtn.style.display = 'flex';
+    }
     loadProfile();
     fetchDailyMood();
 }
@@ -780,6 +873,9 @@ function showGuestMode() {
     elements.guestMode.style.display = 'flex';
     elements.loggedIn.style.display = 'none';
     elements.dailyMood.style.display = 'none';
+    if (elements.openTrendModalBtn) {
+        elements.openTrendModalBtn.style.display = 'none';
+    }
 }
 
 // 加载用户信息
@@ -1047,8 +1143,13 @@ async function openHistoryModal() {
         const data = await response.json();
         
         if (data.success) {
-            elements.historyCount.textContent = `共 ${data.history.length} 条分析记录`;
-            renderModalHistory(data.history);
+            cachedAnalysisHistory = data.history || [];
+            cachedDailyMoodHistory = data.daily_moods || [];
+            activeHistoryTab = 'analysis';
+            document.querySelectorAll('.history-tab').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.historyTab === 'analysis');
+            });
+            updateHistoryModalContent();
         }
     } catch (error) {
         console.error('加载历史记录失败:', error);
@@ -1063,6 +1164,174 @@ function closeHistoryModal() {
     elements.historyModal.style.display = 'none';
 }
 
+async function openTrendModal() {
+    if (!accessToken) {
+        showToast('请先登录后查看情绪趋势', 'error');
+        return;
+    }
+
+    elements.trendModal.style.display = 'flex';
+    setTimeout(() => {
+        if (trendLineChart) trendLineChart.resize();
+        if (trendBarChart) trendBarChart.resize();
+    }, 50);
+    loadEmotionTrends(activeTrendPeriod);
+}
+
+function closeTrendModal() {
+    elements.trendModal.style.display = 'none';
+}
+
+async function loadEmotionTrends(period = 'week') {
+    if (!accessToken) return;
+
+    try {
+        elements.trendSummary.textContent = '正在载入趋势...';
+        const response = await fetch(`${API_URL}/emotion-trends?period=${period}`, {
+            headers: {
+                'Authorization': `Bearer ${accessToken}`
+            }
+        });
+        const data = await response.json();
+
+        if (data.success) {
+            renderEmotionTrendReport(data.report);
+        } else {
+            elements.trendSummary.textContent = data.error || '趋势加载失败';
+        }
+    } catch (error) {
+        console.error('加载情绪趋势失败:', error);
+        elements.trendSummary.textContent = '趋势加载失败，请稍后重试';
+    }
+}
+
+function renderEmotionTrendReport(report) {
+    const summary = report.summary || {};
+    const periodName = report.period === 'month' ? '近30天' : '近7天';
+    const topEmotionText = summary.top_emotion_cn ? `主要情绪：${summary.top_emotion_cn}` : '暂无主要情绪';
+    const scoreText = summary.average_score === null || summary.average_score === undefined
+        ? '平均分：--'
+        : `平均分：${summary.average_score}`;
+    elements.trendSummary.textContent = `${periodName} · 分析 ${summary.analysis_count || 0} 次 · 每日心情 ${summary.daily_mood_count || 0} 天 · ${topEmotionText} · ${scoreText}`;
+
+    renderTrendLineChart(report);
+    renderTrendBarChart(report);
+}
+
+function renderTrendLineChart(report) {
+    if (!window.echarts || !elements.trendLineChart) return;
+
+    if (!trendLineChart) {
+        trendLineChart = echarts.init(elements.trendLineChart);
+    }
+
+    const labels = report.labels || [];
+    const analysisScores = (report.analysis_series || []).map(item => item.score);
+    const dailyScores = (report.daily_moods || []).map(item => item.score);
+
+    trendLineChart.setOption({
+        tooltip: {
+            trigger: 'axis',
+            formatter: params => {
+                const date = params[0]?.axisValue || '';
+                const lines = params.map(item => `${item.marker}${item.seriesName}: ${item.value === null || item.value === undefined ? '--' : item.value}`).join('<br>');
+                return `${date}<br>${lines}<br><span style="color:#718096">-2低落/紧张，0平静，2积极</span>`;
+            }
+        },
+        legend: {
+            data: ['分析记录', '每日心情'],
+            top: 0
+        },
+        grid: {
+            top: 45,
+            right: 20,
+            bottom: 35,
+            left: 40
+        },
+        xAxis: {
+            type: 'category',
+            data: labels.map(date => date.slice(5)),
+            boundaryGap: false
+        },
+        yAxis: {
+            type: 'value',
+            min: -2,
+            max: 2,
+            splitNumber: 4
+        },
+        series: [
+            {
+                name: '分析记录',
+                type: 'line',
+                data: analysisScores,
+                smooth: true,
+                connectNulls: false,
+                symbolSize: 8,
+                lineStyle: { width: 3, color: '#667eea' },
+                itemStyle: { color: '#667eea' },
+                areaStyle: { color: 'rgba(102,126,234,0.12)' }
+            },
+            {
+                name: '每日心情',
+                type: 'line',
+                data: dailyScores,
+                smooth: true,
+                connectNulls: false,
+                symbolSize: 8,
+                lineStyle: { width: 3, color: '#f59e0b' },
+                itemStyle: { color: '#f59e0b' }
+            }
+        ]
+    });
+}
+
+function renderTrendBarChart(report) {
+    if (!window.echarts || !elements.trendBarChart) return;
+
+    if (!trendBarChart) {
+        trendBarChart = echarts.init(elements.trendBarChart);
+    }
+
+    const counts = report.emotion_counts || {};
+    const emotions = ['happy', 'neutral', 'surprise', 'sad', 'fear', 'angry'];
+
+    trendBarChart.setOption({
+        tooltip: {
+            trigger: 'axis',
+            axisPointer: { type: 'shadow' },
+            formatter: params => {
+                const item = params[0];
+                return `${item.name}<br>${item.marker}次数：${item.value}`;
+            }
+        },
+        grid: {
+            top: 20,
+            right: 20,
+            bottom: 35,
+            left: 45
+        },
+        xAxis: {
+            type: 'category',
+            data: emotions.map(getEmotionChineseName)
+        },
+        yAxis: {
+            type: 'value',
+            minInterval: 1
+        },
+        series: [{
+            type: 'bar',
+            data: emotions.map(emotion => ({
+                value: counts[emotion] || 0,
+                itemStyle: {
+                    color: emotionColors[emotion] || '#667eea',
+                    borderRadius: [6, 6, 0, 0]
+                }
+            })),
+            barWidth: '52%'
+        }]
+    });
+}
+
 // 退出登录
 function logout() {
     accessToken = null;
@@ -1073,6 +1342,7 @@ function logout() {
     showToast('已退出登录', 'info');
     closeProfileModal();
     closeHistoryModal();
+    closeTrendModal();
     // 清空下拉菜单状态
     const profile = document.getElementById('userProfile');
     if (profile.classList.contains('active')) {
@@ -1445,6 +1715,10 @@ async function setDailyMood() {
                 emotion: currentAnalysisResult.emotion,
                 confidence: currentAnalysisResult.confidence
             });
+            loadHistory();
+            if (elements.trendModal && elements.trendModal.style.display === 'flex') {
+                loadEmotionTrends(activeTrendPeriod);
+            }
         } else {
             showToast(data.error || '设置失败', 'error');
         }
