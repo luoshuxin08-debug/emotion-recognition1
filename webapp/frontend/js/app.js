@@ -1192,6 +1192,18 @@ async function loadEmotionTrends(period = 'week') {
                 'Authorization': `Bearer ${accessToken}`
             }
         });
+        
+        if (!response.ok) {
+            if (response.status === 404) {
+                elements.trendSummary.textContent = '服务器内部错误: API接口未找到，请检查后端服务';
+            } else if (response.status === 401) {
+                elements.trendSummary.textContent = '登录已过期，请重新登录';
+            } else {
+                elements.trendSummary.textContent = `服务器内部错误: HTTP ${response.status}`;
+            }
+            return;
+        }
+        
         const data = await response.json();
 
         if (data.success) {
